@@ -1,5 +1,7 @@
+import hashlib
+import uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
@@ -13,15 +15,19 @@ from .schemas import (
     UserCertificationResponse, SuggestionResponse,
     RequestDetailResponse, DecisionUpdate, EmployeeContextResponse,
     AuditLogResponse,
+    ReimbursementResponse, ReimbursementDetailResponse,
+    AIVerificationResultResponse, ReimbursementDecision,
 )
 from .crud import (
     get_user_by_email,
     create_request, get_requests_by_employee, get_request_by_id, update_progress,
     get_user_certifications, get_suggested_certifications,
     get_requests_by_team, decide_request, get_request_with_access_check, get_employee_context,
+    create_reimbursement, get_reimbursement_by_request, save_ai_result, decide_reimbursement,
 )
 from .auth import get_current_user, require_role
 from .seed import seed_all
+from . import ai as ai_module
 
 os.makedirs("uploads", exist_ok=True)
 
@@ -80,7 +86,7 @@ def submit_request(
     return create_request(db, current_user.id, body)
 
 
-@app.get("/api/requests/me", response_model=list[RequestResponse])
+@app.get("/api/requests/me", response_model=list[RequestDetailResponse])
 def my_requests(
     current_user: User = require_role("EMPLOYEE"),
     db: Session = Depends(get_db),
@@ -173,3 +179,95 @@ def employee_context(
     if not req:
         raise HTTPException(status_code=404, detail="Request not found.")
     return get_employee_context(db, req.employee_id)
+
+
+# ---------------------------------------------------------------------------
+# Reimbursement routes
+# ---------------------------------------------------------------------------
+
+@app.post("/api/requests/{request_id}/reimbursement", response_model=ReimbursementResponse, status_code=201)
+async def upload_reimbursement(
+    request_id: int,
+    file: UploadFile = File(...),
+    claimed_amount: float = Form(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    req = get_request_by_id(db, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    if req.employee_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only submit reimbursement for your own requests.")
+    if req.status != "APPROVED" or req.completion_status != "COMPLETED":
+        raise HTTPException(status_code=400, detail="Request must be completed before submitting a reimbursement claim.")
+    if get_reimbursement_by_request(db, request_id):
+        raise HTTPException(status_code=409, detail="A reimbursement claim has already been submitted for this request.")
+
+    contents = await file.read()
+    file_hash = hashlib.sha256(contents).hexdigest()
+    ext = os.path.splitext(file.filename or "cert")[1] or ".bin"
+    filename = f"{uuid.uuid4().hex}{ext}"
+    filepath = os.path.join("uploads", filename)
+    with open(filepath, "wb") as f:
+        f.write(contents)
+
+    return create_reimbursement(db, req, f"/uploads/{filename}", file_hash, claimed_amount)
+
+
+@app.post("/api/requests/{request_id}/reimbursement/verify", response_model=AIVerificationResultResponse)
+def verify_reimbursement(
+    request_id: int,
+    current_user: User = require_role("MANAGER"),
+    db: Session = Depends(get_db),
+):
+    req = get_request_by_id(db, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    claim = get_reimbursement_by_request(db, request_id)
+    if not claim:
+        raise HTTPException(status_code=404, detail="No reimbursement claim found for this request.")
+
+    employee = db.query(User).filter(User.id == req.employee_id).first()
+    file_path = claim.certificate_file_url.lstrip("/")  # strip leading /
+
+    result = ai_module.extract_and_verify(
+        file_path=file_path,
+        cert_name=req.cert_name,
+        provider=req.provider,
+        employee_name=employee.name if employee else "",
+        score=req.score,
+    )
+    return save_ai_result(db, claim, result)
+
+
+@app.get("/api/requests/{request_id}/reimbursement", response_model=ReimbursementDetailResponse)
+def get_reimbursement(
+    request_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    req = get_request_by_id(db, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    if current_user.app_role == "EMPLOYEE" and req.employee_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You do not have access to this request.")
+    claim = get_reimbursement_by_request(db, request_id)
+    if not claim:
+        raise HTTPException(status_code=404, detail="No reimbursement claim found for this request.")
+    return claim
+
+
+@app.patch("/api/requests/{request_id}/reimbursement/decision", response_model=ReimbursementResponse)
+def reimbursement_decision(
+    request_id: int,
+    body: ReimbursementDecision,
+    current_user: User = require_role("MANAGER"),
+    db: Session = Depends(get_db),
+):
+    req = get_request_by_id(db, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    claim = get_reimbursement_by_request(db, request_id)
+    if not claim:
+        raise HTTPException(status_code=404, detail="No reimbursement claim found for this request.")
+    return decide_reimbursement(db, claim, body, current_user.id)

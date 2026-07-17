@@ -1,5 +1,12 @@
 import { useState } from 'react'
 import { updateProgress } from '../api/client'
+import FileUpload from './FileUpload'
+
+const REIMB_BADGE = {
+  PENDING_REVIEW: 'badge-pending-review',
+  REIMBURSED: 'badge-reimbursed',
+  REJECTED: 'badge-rejected',
+}
 
 const STATUS_BADGE = {
   PENDING: 'badge-pending',
@@ -27,8 +34,11 @@ function fmt(dateStr) {
 export default function RequestCard({ req, onRefresh }) {
   const [updating, setUpdating] = useState(false)
   const [progressError, setProgressError] = useState(null)
+  const [showUpload, setShowUpload] = useState(false)
 
   const canUpdateProgress = req.status === 'APPROVED' && req.completion_status !== 'COMPLETED'
+  const canUpload = req.status === 'APPROVED' && req.completion_status === 'COMPLETED' && !req.reimbursement
+  const reimbStatus = req.reimbursement?.reimbursement_status
 
   async function handleProgressChange(e) {
     const newStatus = e.target.value
@@ -53,11 +63,16 @@ export default function RequestCard({ req, onRefresh }) {
           <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>{req.provider}</div>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <span className={`badge ${STATUS_BADGE[req.status] ?? 'badge-pending'}`}>{req.status}</span>
           <span className={`badge ${COMPLETION_BADGE[req.completion_status] ?? 'badge-pending'}`}>
             {req.completion_status.replace('_', ' ')}
           </span>
+          {reimbStatus && (
+            <span className={`badge ${REIMB_BADGE[reimbStatus] ?? 'badge-pending'}`}>
+              {reimbStatus.replace(/_/g, ' ')}
+            </span>
+          )}
         </div>
       </div>
 
@@ -94,6 +109,27 @@ export default function RequestCard({ req, onRefresh }) {
 
       {progressError && (
         <div className="alert alert-error" style={{ marginTop: 8, fontSize: 12 }}>{progressError}</div>
+      )}
+
+      {canUpload && !showUpload && (
+        <div style={{ marginTop: 10 }}>
+          <button
+            className="btn-primary btn-sm"
+            style={{ width: 'auto' }}
+            onClick={() => setShowUpload(true)}
+            data-testid={`upload-btn-${req.id}`}
+          >
+            Upload Certificate
+          </button>
+        </div>
+      )}
+
+      {showUpload && (
+        <FileUpload
+          requestId={req.id}
+          onSuccess={() => { setShowUpload(false); onRefresh() }}
+          onCancel={() => setShowUpload(false)}
+        />
       )}
     </div>
   )

@@ -2,8 +2,8 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
-from .models import User, CertificationRequest, UserCertification, JobRoleCertificationSuggestion, ReimbursementClaim, AuditLog, RequestStatus, AuditAction, ReimbursementStatus
-from .schemas import RequestCreate, ProgressUpdate, DecisionUpdate
+from .models import User, CertificationRequest, UserCertification, JobRoleCertificationSuggestion, ReimbursementClaim, AIVerificationResult, AuditLog, RequestStatus, AuditAction, ReimbursementStatus
+from .schemas import RequestCreate, ProgressUpdate, DecisionUpdate, ReimbursementDecision
 
 
 def get_user_by_id(db: Session, user_id: int) -> Optional[User]:
@@ -199,3 +199,88 @@ def get_employee_context(db: Session, employee_id: int) -> dict:
         "approved_count": sum(1 for r in requests if r.status == "APPROVED"),
         "rejected_count": sum(1 for r in requests if r.status == "REJECTED"),
     }
+
+
+# ── Reimbursement ────────────────────────────────────────────────────────────
+
+def create_reimbursement(
+    db: Session,
+    req: CertificationRequest,
+    file_url: str,
+    file_hash: str,
+    claimed_amount: float,
+) -> ReimbursementClaim:
+    claim = ReimbursementClaim(
+        request_id=req.id,
+        certificate_file_url=file_url,
+        certificate_file_hash=file_hash,
+        claimed_amount=claimed_amount,
+        reimbursement_status=ReimbursementStatus.PENDING_REVIEW.value,
+    )
+    db.add(claim)
+    db.flush()
+    db.add(AuditLog(
+        request_id=req.id,
+        actor_id=req.employee_id,
+        action=AuditAction.REIMBURSEMENT_SUBMITTED.value,
+        new_status=ReimbursementStatus.PENDING_REVIEW.value,
+    ))
+    db.commit()
+    db.refresh(claim)
+    return claim
+
+
+def get_reimbursement_by_request(db: Session, request_id: int) -> Optional[ReimbursementClaim]:
+    return db.query(ReimbursementClaim).filter(ReimbursementClaim.request_id == request_id).first()
+
+
+def save_ai_result(db: Session, claim: ReimbursementClaim, result: dict) -> AIVerificationResult:
+    ai = AIVerificationResult(
+        reimbursement_claim_id=claim.id,
+        extracted_json=result.get("extracted", {}),
+        confidence_score=result.get("confidence_score", 0.0),
+        discrepancies=result.get("discrepancies", []),
+        ai_recommendation=result.get("recommendation", "REVIEW"),
+        ai_reason_text=result.get("reason", ""),
+    )
+    db.add(ai)
+    db.flush()
+
+    req_id = claim.request_id
+    db.add(AuditLog(
+        request_id=req_id,
+        actor_id=None,
+        action=AuditAction.AI_VERIFIED.value,
+        comment=f"Confidence: {result.get('confidence_score', 0.0):.0%} — {result.get('recommendation', 'REVIEW')}",
+    ))
+    db.commit()
+    db.refresh(ai)
+    return ai
+
+
+def decide_reimbursement(
+    db: Session,
+    claim: ReimbursementClaim,
+    data: ReimbursementDecision,
+    manager_id: int,
+) -> ReimbursementClaim:
+    claim.reimbursement_status = data.reimbursement_status
+    claim.reviewed_by = manager_id
+    claim.reviewed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    claim.review_comment = data.review_comment
+
+    action = (
+        AuditAction.REIMBURSEMENT_APPROVED.value
+        if data.reimbursement_status == ReimbursementStatus.REIMBURSED.value
+        else AuditAction.REIMBURSEMENT_REJECTED.value
+    )
+    db.add(AuditLog(
+        request_id=claim.request_id,
+        actor_id=manager_id,
+        action=action,
+        new_status=data.reimbursement_status,
+        comment=data.review_comment,
+    ))
+    db.commit()
+    db.refresh(claim)
+    return claim

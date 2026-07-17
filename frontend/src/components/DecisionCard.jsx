@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { decideRequest, getEmployeeContext } from '../api/client'
 import EmployeeContextPanel from './EmployeeContextPanel'
 import AuditTimeline from './AuditTimeline'
+import ReimbursementReviewPanel from './ReimbursementReviewPanel'
 
 const STATUS_BADGE = {
   PENDING: 'badge-pending',
@@ -168,6 +169,11 @@ export default function DecisionCard({ req, onRefresh }) {
         <div style={{ marginTop: 10, fontSize: 13, color: 'var(--text-muted)', fontStyle: 'italic' }}>
           Decision: "{req.decision_comment}"
         </div>
+      )}
+
+      {/* Reimbursement claim — shown when APPROVED and claim exists */}
+      {req.status === 'APPROVED' && req.reimbursement && (
+        <ReimbursementReviewPanel requestId={req.id} onRefresh={onRefresh} />
       )}
     </div>
   )

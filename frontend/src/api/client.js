@@ -58,3 +58,13 @@ export const getTeamRequests = () => fetchJSON('/api/requests/team')
 export const getRequestDetail = (id) => fetchJSON(`/api/requests/${id}`)
 export const decideRequest = (id, body) => jsonRequest('PATCH', `/api/requests/${id}/decision`, body)
 export const getEmployeeContext = (requestId) => fetchJSON(`/api/requests/${requestId}/employee-context`)
+
+// Reimbursement
+export const uploadReimbursement = (requestId, formData) =>
+  fetchJSON(`/api/requests/${requestId}/reimbursement`, { method: 'POST', body: formData })
+export const verifyReimbursement = (requestId) =>
+  jsonRequest('POST', `/api/requests/${requestId}/reimbursement/verify`, {})
+export const getReimbursement = (requestId) =>
+  fetchJSON(`/api/requests/${requestId}/reimbursement`)
+export const decideReimbursement = (requestId, body) =>
+  jsonRequest('PATCH', `/api/requests/${requestId}/reimbursement/decision`, body)

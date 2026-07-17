@@ -120,9 +120,59 @@ class AuditLogResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ReimbursementResponse(BaseModel):
+    id: int
+    request_id: int
+    certificate_file_url: str
+    claimed_amount: float
+    reimbursement_status: str
+    reviewed_by: Optional[int] = None
+    reviewed_at: Optional[datetime] = None
+    review_comment: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class AIVerificationResultResponse(BaseModel):
+    id: int
+    reimbursement_claim_id: int
+    extracted_json: dict
+    confidence_score: float
+    discrepancies: list
+    ai_recommendation: str
+    ai_reason_text: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ReimbursementDetailResponse(ReimbursementResponse):
+    ai_result: Optional[AIVerificationResultResponse] = None
+
+
+class ReimbursementDecision(BaseModel):
+    reimbursement_status: str
+    review_comment: str
+
+    @field_validator('reimbursement_status')
+    @classmethod
+    def valid_reimb_status(cls, v: str) -> str:
+        if v not in ('REIMBURSED', 'REJECTED'):
+            raise ValueError('must be REIMBURSED or REJECTED')
+        return v
+
+    @field_validator('review_comment')
+    @classmethod
+    def comment_required(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError('review_comment is required')
+        return v.strip()
+
+
 class RequestDetailResponse(RequestResponse):
     employee: UserResponse
     audit_logs: list[AuditLogResponse]
+    reimbursement: Optional[ReimbursementResponse] = None
 
 
 class DecisionUpdate(BaseModel):
