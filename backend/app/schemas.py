@@ -103,3 +103,52 @@ class SuggestionResponse(BaseModel):
     already_held: bool
 
     model_config = {"from_attributes": True}
+
+
+# ── Manager Decision ────────────────────────────────────────────────────────
+
+class AuditLogResponse(BaseModel):
+    id: int
+    request_id: int
+    actor_id: Optional[int] = None
+    action: str
+    old_status: Optional[str] = None
+    new_status: Optional[str] = None
+    comment: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class RequestDetailResponse(RequestResponse):
+    employee: UserResponse
+    audit_logs: list[AuditLogResponse]
+
+
+class DecisionUpdate(BaseModel):
+    status: str
+    decision_comment: str
+
+    @field_validator('decision_comment')
+    @classmethod
+    def comment_not_empty(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError('decision_comment is required')
+        return v.strip()
+
+    @field_validator('status')
+    @classmethod
+    def valid_status(cls, v: str) -> str:
+        if v not in ('APPROVED', 'REJECTED'):
+            raise ValueError('status must be APPROVED or REJECTED')
+        return v
+
+
+class EmployeeContextResponse(BaseModel):
+    employee: UserResponse
+    requests: list[RequestResponse]
+    total_estimated_spend: float
+    total_reimbursed: float
+    completed_count: int
+    approved_count: int
+    rejected_count: int

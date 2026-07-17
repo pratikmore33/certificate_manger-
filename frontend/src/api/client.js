@@ -52,3 +52,9 @@ export const updateProgress = (id, body) => jsonRequest('PATCH', `/api/requests/
 // User Profile
 export const getMyCertifications = () => fetchJSON('/api/users/me/certifications')
 export const getSuggestedCertifications = () => fetchJSON('/api/users/me/suggested-certifications')
+
+// Manager Decision
+export const getTeamRequests = () => fetchJSON('/api/requests/team')
+export const getRequestDetail = (id) => fetchJSON(`/api/requests/${id}`)
+export const decideRequest = (id, body) => jsonRequest('PATCH', `/api/requests/${id}/decision`, body)
+export const getEmployeeContext = (requestId) => fetchJSON(`/api/requests/${requestId}/employee-context`)

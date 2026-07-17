@@ -11,11 +11,14 @@ from .schemas import (
     LoginRequest, UserResponse,
     RequestCreate, RequestResponse, ProgressUpdate,
     UserCertificationResponse, SuggestionResponse,
+    RequestDetailResponse, DecisionUpdate, EmployeeContextResponse,
+    AuditLogResponse,
 )
 from .crud import (
     get_user_by_email,
     create_request, get_requests_by_employee, get_request_by_id, update_progress,
     get_user_certifications, get_suggested_certifications,
+    get_requests_by_team, decide_request, get_request_with_access_check, get_employee_context,
 )
 from .auth import get_current_user, require_role
 from .seed import seed_all
@@ -122,3 +125,51 @@ def suggested_certifications(
     if not current_user.job_role:
         return []
     return get_suggested_certifications(db, current_user.job_role, current_user.id)
+
+
+# ---------------------------------------------------------------------------
+# Manager decision routes
+# ---------------------------------------------------------------------------
+
+@app.get("/api/requests/team", response_model=list[RequestDetailResponse])
+def team_requests(
+    current_user: User = require_role("MANAGER"),
+    db: Session = Depends(get_db),
+):
+    return get_requests_by_team(db, current_user.id)
+
+
+@app.get("/api/requests/{request_id}", response_model=RequestDetailResponse)
+def request_detail(
+    request_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return get_request_with_access_check(db, request_id, current_user.id, current_user.app_role)
+
+
+@app.patch("/api/requests/{request_id}/decision", response_model=RequestResponse)
+def decision(
+    request_id: int,
+    body: DecisionUpdate,
+    current_user: User = require_role("MANAGER"),
+    db: Session = Depends(get_db),
+):
+    req = get_request_by_id(db, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    if req.status != "PENDING":
+        raise HTTPException(status_code=409, detail="This request has already been decided.")
+    return decide_request(db, req, body, current_user.id)
+
+
+@app.get("/api/requests/{request_id}/employee-context", response_model=EmployeeContextResponse)
+def employee_context(
+    request_id: int,
+    current_user: User = require_role("MANAGER"),
+    db: Session = Depends(get_db),
+):
+    req = get_request_by_id(db, request_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found.")
+    return get_employee_context(db, req.employee_id)
