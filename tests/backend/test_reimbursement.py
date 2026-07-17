@@ -57,6 +57,31 @@ def test_upload_reimbursement_happy_path(client):
     assert "/uploads/" in data["certificate_file_url"]
 
 
+def test_upload_runs_ai_and_exposes_manager_recommendation(client):
+    rid = _submit_and_approve_complete(client, PRIYA, MANAGER, "Automatic AI Verify Cert")
+    mock_result = {
+        "extracted": {"holder_name": "Priya Sharma", "cert_name": "Automatic AI Verify Cert"},
+        "confidence_score": 0.95,
+        "discrepancies": [],
+        "recommendation": "APPROVE",
+        "reason": "Certificate matches the approved request.",
+    }
+
+    with patch("app.ai.extract_and_verify", return_value=mock_result):
+        uploaded = client.post(
+            f"/api/requests/{rid}/reimbursement",
+            files=[_fake_cert_file()],
+            data={"claimed_amount": "4500"},
+            headers=PRIYA,
+        )
+
+    assert uploaded.status_code == 201
+    detail = client.get(f"/api/requests/{rid}/reimbursement", headers=MANAGER)
+    assert detail.status_code == 200
+    assert detail.json()["ai_result"]["ai_recommendation"] == "APPROVE"
+    assert detail.json()["ai_result"]["confidence_score"] == 0.95
+
+
 # ── AC-02 / AC-03: Wrong state ───────────────────────────────────────────────
 
 def test_upload_on_not_completed(client):

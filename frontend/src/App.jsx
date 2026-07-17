@@ -5,11 +5,12 @@ import LoginPage from './pages/LoginPage'
 import EmployeeDashboard from './pages/EmployeeDashboard'
 import ManagerQueue from './pages/ManagerQueue'
 import AdminDashboard from './pages/AdminDashboard'
+import ManagerDashboard from './pages/ManagerDashboard'
 
 function DefaultRedirect() {
   const { user } = useAuth()
   if (!user) return <Navigate to="/login" replace />
-  if (user.app_role === 'MANAGER') return <Navigate to="/manager/queue" replace />
+  if (user.app_role === 'MANAGER') return <Navigate to="/manager/dashboard" replace />
   if (user.app_role === 'ADMIN') return <Navigate to="/admin" replace />
   return <Navigate to="/dashboard" replace />
 }
@@ -54,13 +55,15 @@ export default function App() {
         />
 
         <Route
-          path="/manager/budget"
+          path="/manager/dashboard"
           element={
             <ProtectedLayout allowedRoles={['MANAGER']}>
-              <ManagerQueue />
+              <ManagerDashboard />
             </ProtectedLayout>
           }
         />
+
+        <Route path="/manager/budget" element={<Navigate to="/manager/dashboard" replace />} />
 
         <Route
           path="/admin"

@@ -131,6 +131,10 @@ export default function RequestCard({ req, onRefresh }) {
           onCancel={() => setShowUpload(false)}
         />
       )}
+
+      {reimbStatus === 'PENDING_REVIEW' && (
+        <p className="certificate-review-note">Certificate submitted — AI recommendation and manager review are pending.</p>
+      )}
     </div>
   )
 }

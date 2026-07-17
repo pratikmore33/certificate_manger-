@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { getReimbursement, decideReimbursement } from '../api/client'
 import AIVerificationPanel from './AIVerificationPanel'
 
@@ -22,7 +22,7 @@ export default function ReimbursementReviewPanel({ requestId, onRefresh }) {
   const [deciding, setDeciding] = useState(false)
   const [decideError, setDecideError] = useState(null)
 
-  async function loadClaim() {
+  const loadClaim = useCallback(async () => {
     try {
       const data = await getReimbursement(requestId)
       setClaim(data)
@@ -31,9 +31,9 @@ export default function ReimbursementReviewPanel({ requestId, onRefresh }) {
     } finally {
       setLoading(false)
     }
-  }
+  }, [requestId])
 
-  useEffect(() => { loadClaim() }, [requestId])
+  useEffect(() => { loadClaim() }, [loadClaim])
 
   async function handleDecide() {
     if (!comment.trim()) { setDecideError('Comment is required.'); return }

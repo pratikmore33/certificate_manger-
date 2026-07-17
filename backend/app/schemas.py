@@ -236,3 +236,69 @@ class TeamAnalyticsRow(BaseModel):
     completed: int
     total_estimated_spend: float
     total_reimbursed: float
+    wasted_spend: float
+    approval_rate: float
+    completion_rate: float
+
+
+class UserROIRow(BaseModel):
+    user_id: int
+    name: str
+    email: str
+    job_role: Optional[str] = None
+    department: Optional[str] = None
+    total_requests: int
+    approved_count: int
+    rejected_count: int
+    completed_count: int
+    total_invested: float
+    total_reimbursed: float
+    completion_rate: float
+    roi_score: float
+
+
+class MonthlyTrendRow(BaseModel):
+    month: str
+    submitted_count: int
+    approved_count: int
+    rejected_count: int
+    completed_count: int
+    total_estimated_spend: float
+    total_reimbursed: float
+
+
+class MemberSummary(BaseModel):
+    user_id: int
+    name: str
+    job_role: Optional[str] = None
+    request_count: int
+    completed_count: int
+    total_invested: float
+    total_reimbursed: float
+
+
+class ManagerTeamAnalytics(BaseModel):
+    team_size: int
+    total_requests: int
+    pending: int
+    approved: int
+    rejected: int
+    completed: int
+    total_invested: float
+    total_reimbursed: float
+    wasted_spend: float
+    approval_rate: float
+    completion_rate: float
+    members: list[MemberSummary]
+
+
+class UserPersonalAnalytics(BaseModel):
+    total_requests: int
+    pending: int
+    approved: int
+    rejected: int
+    completed: int
+    total_invested: float
+    total_reimbursed: float
+    completion_rate: float
+    roi_score: float

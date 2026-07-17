@@ -18,6 +18,7 @@ from .schemas import (
     ReimbursementResponse, ReimbursementDetailResponse,
     AIVerificationResultResponse, ReimbursementDecision,
     AnalyticsSummaryResponse, SkillCoverageRow, TeamAnalyticsRow,
+    UserROIRow, MonthlyTrendRow, ManagerTeamAnalytics, UserPersonalAnalytics,
 )
 from .crud import (
     get_user_by_email,
@@ -26,6 +27,7 @@ from .crud import (
     get_requests_by_team, decide_request, get_request_with_access_check, get_employee_context,
     create_reimbursement, get_reimbursement_by_request, save_ai_result, decide_reimbursement,
     get_all_requests, get_analytics_summary, get_skill_coverage, get_team_analytics,
+    get_user_roi, get_monthly_trends, get_manager_team_analytics, get_user_personal_analytics,
 )
 from .auth import get_current_user, require_role
 from .seed import seed_all
@@ -213,7 +215,17 @@ async def upload_reimbursement(
     with open(filepath, "wb") as f:
         f.write(contents)
 
-    return create_reimbursement(db, req, f"/uploads/{filename}", file_hash, claimed_amount)
+    claim = create_reimbursement(db, req, f"/uploads/{filename}", file_hash, claimed_amount)
+    employee = db.query(User).filter(User.id == req.employee_id).first()
+    result = ai_module.extract_and_verify(
+        file_path=filepath,
+        cert_name=req.cert_name,
+        provider=req.provider,
+        employee_name=employee.name if employee else "",
+        score=req.score,
+    )
+    save_ai_result(db, claim, result)
+    return claim
 
 
 @app.post("/api/requests/{request_id}/reimbursement/verify", response_model=AIVerificationResultResponse)
@@ -309,3 +321,35 @@ def admin_teams(
     db: Session = Depends(get_db),
 ):
     return get_team_analytics(db)
+
+
+@app.get("/api/admin/analytics/users", response_model=list[UserROIRow])
+def admin_users(
+    current_user: User = require_role("ADMIN"),
+    db: Session = Depends(get_db),
+):
+    return get_user_roi(db)
+
+
+@app.get("/api/admin/analytics/trends", response_model=list[MonthlyTrendRow])
+def admin_trends(
+    current_user: User = require_role("ADMIN"),
+    db: Session = Depends(get_db),
+):
+    return get_monthly_trends(db)
+
+
+@app.get("/api/manager/analytics", response_model=ManagerTeamAnalytics)
+def manager_analytics(
+    current_user: User = require_role("MANAGER"),
+    db: Session = Depends(get_db),
+):
+    return get_manager_team_analytics(db, current_user.id)
+
+
+@app.get("/api/users/me/analytics", response_model=UserPersonalAnalytics)
+def personal_analytics(
+    current_user: User = require_role("EMPLOYEE"),
+    db: Session = Depends(get_db),
+):
+    return get_user_personal_analytics(db, current_user.id)

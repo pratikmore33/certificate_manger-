@@ -29,7 +29,8 @@ export default function FileUpload({ requestId, onSuccess, onCancel }) {
 
   return (
     <div style={{ marginTop: 12, padding: 12, background: '#f8fafc', borderRadius: 8, border: '1px solid var(--border)' }}>
-      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 10 }}>Upload Certificate for Reimbursement</div>
+      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>Upload Certificate for Verification</div>
+      <p className="upload-help">AI will compare the certificate with your approved request and send a recommendation to your manager.</p>
       <form onSubmit={handleSubmit}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
           <div className="field" style={{ marginBottom: 0 }}>
@@ -68,7 +69,7 @@ export default function FileUpload({ requestId, onSuccess, onCancel }) {
             disabled={uploading}
             data-testid="upload-cert-btn"
           >
-            {uploading ? 'Uploading…' : 'Submit Claim'}
+            {uploading ? 'Uploading & Verifying…' : 'Submit for AI Review'}
           </button>
         </div>
       </form>

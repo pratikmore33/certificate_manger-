@@ -8,7 +8,7 @@ export default function ManagerQueue() {
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [filter, setFilter] = useState('PENDING')
+  const [filter, setFilter] = useState('ALL')
 
   const load = useCallback(async () => {
     try {
@@ -29,7 +29,7 @@ export default function ManagerQueue() {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700 }}>Team Requests</h1>
+        <h1 style={{ fontSize: 22, fontWeight: 700 }}>Team Request Center</h1>
         <div style={{ display: 'flex', gap: 4 }}>
           {FILTERS.map((f) => (
             <button

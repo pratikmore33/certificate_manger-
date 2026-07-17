@@ -235,15 +235,20 @@ def get_reimbursement_by_request(db: Session, request_id: int) -> Optional[Reimb
 
 
 def save_ai_result(db: Session, claim: ReimbursementClaim, result: dict) -> AIVerificationResult:
-    ai = AIVerificationResult(
-        reimbursement_claim_id=claim.id,
-        extracted_json=result.get("extracted", {}),
-        confidence_score=result.get("confidence_score", 0.0),
-        discrepancies=result.get("discrepancies", []),
-        ai_recommendation=result.get("recommendation", "REVIEW"),
-        ai_reason_text=result.get("reason", ""),
+    ai = (
+        db.query(AIVerificationResult)
+        .filter(AIVerificationResult.reimbursement_claim_id == claim.id)
+        .first()
     )
-    db.add(ai)
+    if ai is None:
+        ai = AIVerificationResult(reimbursement_claim_id=claim.id)
+        db.add(ai)
+
+    ai.extracted_json = result.get("extracted", {})
+    ai.confidence_score = result.get("confidence_score", 0.0)
+    ai.discrepancies = result.get("discrepancies", [])
+    ai.ai_recommendation = result.get("recommendation", "REVIEW")
+    ai.ai_reason_text = result.get("reason", "")
     db.flush()
 
     req_id = claim.request_id
@@ -380,6 +385,9 @@ def get_team_analytics(db: Session) -> list[dict]:
                 "completed": 0,
                 "total_estimated_spend": 0.0,
                 "total_reimbursed": 0.0,
+                "wasted_spend": 0.0,
+                "approval_rate": 0.0,
+                "completion_rate": 0.0,
             }
             employee_sets[job_role] = set()
 
@@ -393,11 +401,182 @@ def get_team_analytics(db: Session) -> list[dict]:
             a["total_estimated_spend"] += r.exam_cost_estimate
         elif r.status == "REJECTED":
             a["rejected"] += 1
+            a["wasted_spend"] += r.exam_cost_estimate
         if r.completion_status == "COMPLETED":
             a["completed"] += 1
         a["total_reimbursed"] += reimbursed_map.get(r.id, 0.0)
 
     for job_role, row in analytics.items():
         row["employee_count"] = len(employee_sets[job_role])
+        decided = row["approved"] + row["rejected"]
+        row["approval_rate"] = round(row["approved"] / decided, 4) if decided else 0.0
+        row["completion_rate"] = round(row["completed"] / row["approved"], 4) if row["approved"] else 0.0
 
     return sorted(analytics.values(), key=lambda x: x["total_requests"], reverse=True)
+
+
+def _reimbursed_by_request(db: Session) -> dict[int, float]:
+    return {
+        claim.request_id: claim.claimed_amount
+        for claim in db.query(ReimbursementClaim).filter(
+            ReimbursementClaim.reimbursement_status == ReimbursementStatus.REIMBURSED.value
+        ).all()
+    }
+
+
+def get_user_roi(db: Session) -> list[dict]:
+    employees = db.query(User).filter(User.app_role == "EMPLOYEE").all()
+    reimbursed_map = _reimbursed_by_request(db)
+    rows = []
+
+    for employee in employees:
+        requests = get_requests_by_employee(db, employee.id)
+        if not requests:
+            continue
+        approved = sum(1 for request in requests if request.status == "APPROVED")
+        rejected = sum(1 for request in requests if request.status == "REJECTED")
+        completed = sum(1 for request in requests if request.completion_status == "COMPLETED")
+        total = len(requests)
+        rows.append({
+            "user_id": employee.id,
+            "name": employee.name,
+            "email": employee.email,
+            "job_role": employee.job_role,
+            "department": employee.department,
+            "total_requests": total,
+            "approved_count": approved,
+            "rejected_count": rejected,
+            "completed_count": completed,
+            "total_invested": sum(
+                request.exam_cost_estimate for request in requests if request.status == "APPROVED"
+            ),
+            "total_reimbursed": sum(reimbursed_map.get(request.id, 0.0) for request in requests),
+            "completion_rate": round(completed / approved, 4) if approved else 0.0,
+            "roi_score": round(completed / total, 4) if total else 0.0,
+        })
+
+    return sorted(rows, key=lambda row: row["total_invested"], reverse=True)
+
+
+def get_monthly_trends(db: Session) -> list[dict]:
+    now = datetime.now(timezone.utc)
+    months = []
+    year, month = now.year, now.month
+    for _ in range(12):
+        months.append((year, month))
+        month -= 1
+        if month == 0:
+            month = 12
+            year -= 1
+    months.reverse()
+
+    buckets = {
+        key: {
+            "month": f"{key[0]:04d}-{key[1]:02d}",
+            "submitted_count": 0,
+            "approved_count": 0,
+            "rejected_count": 0,
+            "completed_count": 0,
+            "total_estimated_spend": 0.0,
+            "total_reimbursed": 0.0,
+        }
+        for key in months
+    }
+    reimbursed_map = _reimbursed_by_request(db)
+
+    for request in db.query(CertificationRequest).all():
+        key = (request.submitted_at.year, request.submitted_at.month)
+        if key not in buckets:
+            continue
+        bucket = buckets[key]
+        bucket["submitted_count"] += 1
+        if request.status == "APPROVED":
+            bucket["approved_count"] += 1
+            bucket["total_estimated_spend"] += request.exam_cost_estimate
+        elif request.status == "REJECTED":
+            bucket["rejected_count"] += 1
+        if request.completion_status == "COMPLETED":
+            bucket["completed_count"] += 1
+        bucket["total_reimbursed"] += reimbursed_map.get(request.id, 0.0)
+
+    return [buckets[key] for key in months]
+
+
+def get_manager_team_analytics(db: Session, manager_id: int) -> dict:
+    members = db.query(User).filter(
+        User.manager_id == manager_id,
+        User.app_role == "EMPLOYEE",
+    ).all()
+    member_ids = [member.id for member in members]
+    requests = (
+        db.query(CertificationRequest)
+        .filter(CertificationRequest.employee_id.in_(member_ids))
+        .all()
+        if member_ids else []
+    )
+    reimbursed_map = _reimbursed_by_request(db)
+    by_member = {member.id: [] for member in members}
+    for request in requests:
+        by_member[request.employee_id].append(request)
+
+    member_rows = []
+    for member in members:
+        member_requests = by_member[member.id]
+        member_rows.append({
+            "user_id": member.id,
+            "name": member.name,
+            "job_role": member.job_role,
+            "request_count": len(member_requests),
+            "completed_count": sum(
+                1 for request in member_requests if request.completion_status == "COMPLETED"
+            ),
+            "total_invested": sum(
+                request.exam_cost_estimate for request in member_requests if request.status == "APPROVED"
+            ),
+            "total_reimbursed": sum(reimbursed_map.get(request.id, 0.0) for request in member_requests),
+        })
+
+    approved = sum(1 for request in requests if request.status == "APPROVED")
+    rejected = sum(1 for request in requests if request.status == "REJECTED")
+    completed = sum(1 for request in requests if request.completion_status == "COMPLETED")
+    decided = approved + rejected
+    return {
+        "team_size": len(members),
+        "total_requests": len(requests),
+        "pending": sum(1 for request in requests if request.status == "PENDING"),
+        "approved": approved,
+        "rejected": rejected,
+        "completed": completed,
+        "total_invested": sum(
+            request.exam_cost_estimate for request in requests if request.status == "APPROVED"
+        ),
+        "total_reimbursed": sum(reimbursed_map.get(request.id, 0.0) for request in requests),
+        "wasted_spend": sum(
+            request.exam_cost_estimate for request in requests if request.status == "REJECTED"
+        ),
+        "approval_rate": round(approved / decided, 4) if decided else 0.0,
+        "completion_rate": round(completed / approved, 4) if approved else 0.0,
+        "members": member_rows,
+    }
+
+
+def get_user_personal_analytics(db: Session, user_id: int) -> dict:
+    requests = get_requests_by_employee(db, user_id)
+    reimbursed_map = _reimbursed_by_request(db)
+    approved = sum(1 for request in requests if request.status == "APPROVED")
+    rejected = sum(1 for request in requests if request.status == "REJECTED")
+    completed = sum(1 for request in requests if request.completion_status == "COMPLETED")
+    total = len(requests)
+    return {
+        "total_requests": total,
+        "pending": sum(1 for request in requests if request.status == "PENDING"),
+        "approved": approved,
+        "rejected": rejected,
+        "completed": completed,
+        "total_invested": sum(
+            request.exam_cost_estimate for request in requests if request.status == "APPROVED"
+        ),
+        "total_reimbursed": sum(reimbursed_map.get(request.id, 0.0) for request in requests),
+        "completion_rate": round(completed / approved, 4) if approved else 0.0,
+        "roi_score": round(completed / total, 4) if total else 0.0,
+    }

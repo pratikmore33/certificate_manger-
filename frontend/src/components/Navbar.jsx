@@ -13,8 +13,8 @@ export default function Navbar() {
   const roleLinks = {
     EMPLOYEE: [{ to: '/dashboard', label: 'My Certifications' }],
     MANAGER: [
-      { to: '/manager/queue', label: 'Team Queue' },
-      { to: '/manager/budget', label: 'Budget' },
+      { to: '/manager/dashboard', label: 'Dashboard' },
+      { to: '/manager/queue', label: 'Request Center' },
     ],
     ADMIN: [{ to: '/admin', label: 'Analytics' }],
   }
