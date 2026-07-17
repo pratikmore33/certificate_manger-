@@ -34,12 +34,21 @@ export async function fetchJSON(path, init = {}) {
   return body
 }
 
-export function jsonRequest(method, data) {
-  return { method, body: JSON.stringify(data) }
+export function jsonRequest(method, path, data) {
+  return fetchJSON(path, { method, body: JSON.stringify(data) })
 }
 
 // Auth
 export const loginUser = (email) =>
-  fetchJSON('/api/auth/login', jsonRequest('POST', { email }))
+  jsonRequest('POST', '/api/auth/login', { email })
 
 export const getMe = () => fetchJSON('/api/auth/me')
+
+// Certification Requests
+export const createRequest = (body) => jsonRequest('POST', '/api/requests', body)
+export const getMyRequests = () => fetchJSON('/api/requests/me')
+export const updateProgress = (id, body) => jsonRequest('PATCH', `/api/requests/${id}/progress`, body)
+
+// User Profile
+export const getMyCertifications = () => fetchJSON('/api/users/me/certifications')
+export const getSuggestedCertifications = () => fetchJSON('/api/users/me/suggested-certifications')

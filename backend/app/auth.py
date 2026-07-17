@@ -18,9 +18,12 @@ def get_current_user(
     return user
 
 
-def require_role(*roles: AppRole):
+def require_role(*roles):
+    """Accept AppRole enum instances or plain strings like 'EMPLOYEE'."""
+    role_values = {r.value if isinstance(r, AppRole) else r for r in roles}
+
     def dep(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.app_role not in [r.value for r in roles]:
+        if current_user.app_role not in role_values:
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         return current_user
     return Depends(dep)
