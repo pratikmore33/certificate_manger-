@@ -68,3 +68,9 @@ export const getReimbursement = (requestId) =>
   fetchJSON(`/api/requests/${requestId}/reimbursement`)
 export const decideReimbursement = (requestId, body) =>
   jsonRequest('PATCH', `/api/requests/${requestId}/reimbursement/decision`, body)
+
+// Admin Analytics
+export const getAllRequests = () => fetchJSON('/api/admin/requests')
+export const getAnalyticsSummary = () => fetchJSON('/api/admin/analytics/summary')
+export const getSkillAnalytics = () => fetchJSON('/api/admin/analytics/skills')
+export const getTeamAnalytics = () => fetchJSON('/api/admin/analytics/teams')

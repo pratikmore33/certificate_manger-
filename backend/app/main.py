@@ -17,6 +17,7 @@ from .schemas import (
     AuditLogResponse,
     ReimbursementResponse, ReimbursementDetailResponse,
     AIVerificationResultResponse, ReimbursementDecision,
+    AnalyticsSummaryResponse, SkillCoverageRow, TeamAnalyticsRow,
 )
 from .crud import (
     get_user_by_email,
@@ -24,6 +25,7 @@ from .crud import (
     get_user_certifications, get_suggested_certifications,
     get_requests_by_team, decide_request, get_request_with_access_check, get_employee_context,
     create_reimbursement, get_reimbursement_by_request, save_ai_result, decide_reimbursement,
+    get_all_requests, get_analytics_summary, get_skill_coverage, get_team_analytics,
 )
 from .auth import get_current_user, require_role
 from .seed import seed_all
@@ -271,3 +273,39 @@ def reimbursement_decision(
     if not claim:
         raise HTTPException(status_code=404, detail="No reimbursement claim found for this request.")
     return decide_reimbursement(db, claim, body, current_user.id)
+
+
+# ---------------------------------------------------------------------------
+# Admin analytics routes
+# ---------------------------------------------------------------------------
+
+@app.get("/api/admin/requests", response_model=list[RequestDetailResponse])
+def admin_all_requests(
+    current_user: User = require_role("ADMIN"),
+    db: Session = Depends(get_db),
+):
+    return get_all_requests(db)
+
+
+@app.get("/api/admin/analytics/summary", response_model=AnalyticsSummaryResponse)
+def admin_summary(
+    current_user: User = require_role("ADMIN"),
+    db: Session = Depends(get_db),
+):
+    return get_analytics_summary(db)
+
+
+@app.get("/api/admin/analytics/skills", response_model=list[SkillCoverageRow])
+def admin_skills(
+    current_user: User = require_role("ADMIN"),
+    db: Session = Depends(get_db),
+):
+    return get_skill_coverage(db)
+
+
+@app.get("/api/admin/analytics/teams", response_model=list[TeamAnalyticsRow])
+def admin_teams(
+    current_user: User = require_role("ADMIN"),
+    db: Session = Depends(get_db),
+):
+    return get_team_analytics(db)

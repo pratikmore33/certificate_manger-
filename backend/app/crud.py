@@ -284,3 +284,120 @@ def decide_reimbursement(
     db.commit()
     db.refresh(claim)
     return claim
+
+
+# ── Admin Analytics ──────────────────────────────────────────────────────────
+
+def get_all_requests(db: Session) -> list[CertificationRequest]:
+    return (
+        db.query(CertificationRequest)
+        .order_by(CertificationRequest.submitted_at.desc())
+        .all()
+    )
+
+
+def get_analytics_summary(db: Session) -> dict:
+    requests = db.query(CertificationRequest).all()
+
+    total = len(requests)
+    pending = sum(1 for r in requests if r.status == "PENDING")
+    approved = sum(1 for r in requests if r.status == "APPROVED")
+    rejected = sum(1 for r in requests if r.status == "REJECTED")
+    completed = sum(1 for r in requests if r.completion_status == "COMPLETED")
+
+    decided = approved + rejected
+    approval_rate = round(approved / decided, 4) if decided > 0 else 0.0
+
+    total_estimated_spend = sum(r.exam_cost_estimate for r in requests if r.status == "APPROVED")
+    wasted_spend = sum(r.exam_cost_estimate for r in requests if r.status == "REJECTED")
+
+    reimbursed_claims = (
+        db.query(ReimbursementClaim)
+        .filter(ReimbursementClaim.reimbursement_status == ReimbursementStatus.REIMBURSED.value)
+        .all()
+    )
+    reimbursed_count = len(reimbursed_claims)
+    total_reimbursed = sum(c.claimed_amount for c in reimbursed_claims)
+
+    return {
+        "total_requests": total,
+        "pending": pending,
+        "approved": approved,
+        "rejected": rejected,
+        "completed": completed,
+        "reimbursed": reimbursed_count,
+        "approval_rate": approval_rate,
+        "total_estimated_spend": total_estimated_spend,
+        "total_reimbursed": total_reimbursed,
+        "wasted_spend": wasted_spend,
+    }
+
+
+def get_skill_coverage(db: Session) -> list[dict]:
+    rows = (
+        db.query(CertificationRequest)
+        .filter(CertificationRequest.skill_tag.isnot(None))
+        .all()
+    )
+    coverage: dict[str, dict] = {}
+    for r in rows:
+        tag = r.skill_tag
+        if tag not in coverage:
+            coverage[tag] = {"skill_tag": tag, "request_count": 0, "approved_count": 0, "completed_count": 0}
+        coverage[tag]["request_count"] += 1
+        if r.status == "APPROVED":
+            coverage[tag]["approved_count"] += 1
+        if r.completion_status == "COMPLETED":
+            coverage[tag]["completed_count"] += 1
+    return sorted(coverage.values(), key=lambda x: x["request_count"], reverse=True)
+
+
+def get_team_analytics(db: Session) -> list[dict]:
+    requests = db.query(CertificationRequest).all()
+
+    reimbursed_map: dict[int, float] = {
+        c.request_id: c.claimed_amount
+        for c in db.query(ReimbursementClaim).filter(
+            ReimbursementClaim.reimbursement_status == ReimbursementStatus.REIMBURSED.value
+        ).all()
+    }
+
+    analytics: dict[str, dict] = {}
+    employee_sets: dict[str, set] = {}
+
+    for r in requests:
+        employee = db.query(User).filter(User.id == r.employee_id).first()
+        job_role = (employee.job_role if employee and employee.job_role else "UNKNOWN")
+
+        if job_role not in analytics:
+            analytics[job_role] = {
+                "job_role": job_role,
+                "employee_count": 0,
+                "total_requests": 0,
+                "pending": 0,
+                "approved": 0,
+                "rejected": 0,
+                "completed": 0,
+                "total_estimated_spend": 0.0,
+                "total_reimbursed": 0.0,
+            }
+            employee_sets[job_role] = set()
+
+        employee_sets[job_role].add(r.employee_id)
+        a = analytics[job_role]
+        a["total_requests"] += 1
+        if r.status == "PENDING":
+            a["pending"] += 1
+        elif r.status == "APPROVED":
+            a["approved"] += 1
+            a["total_estimated_spend"] += r.exam_cost_estimate
+        elif r.status == "REJECTED":
+            a["rejected"] += 1
+        if r.completion_status == "COMPLETED":
+            a["completed"] += 1
+        a["total_reimbursed"] += reimbursed_map.get(r.id, 0.0)
+
+    for job_role, row in analytics.items():
+        row["employee_count"] = len(employee_sets[job_role])
+
+    return sorted(analytics.values(), key=lambda x: x["total_requests"], reverse=True)

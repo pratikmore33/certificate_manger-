@@ -202,3 +202,37 @@ class EmployeeContextResponse(BaseModel):
     completed_count: int
     approved_count: int
     rejected_count: int
+
+
+# ── Admin Analytics ──────────────────────────────────────────────────────────
+
+class AnalyticsSummaryResponse(BaseModel):
+    total_requests: int
+    pending: int
+    approved: int
+    rejected: int
+    completed: int
+    reimbursed: int
+    approval_rate: float
+    total_estimated_spend: float
+    total_reimbursed: float
+    wasted_spend: float
+
+
+class SkillCoverageRow(BaseModel):
+    skill_tag: str
+    request_count: int
+    approved_count: int
+    completed_count: int
+
+
+class TeamAnalyticsRow(BaseModel):
+    job_role: str
+    employee_count: int
+    total_requests: int
+    pending: int
+    approved: int
+    rejected: int
+    completed: int
+    total_estimated_spend: float
+    total_reimbursed: float
